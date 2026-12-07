@@ -1,0 +1,96 @@
+name: Build AERVOLA nRF52840 v1.0.0
+
+on:
+  push:
+    branches: [release/aervola-v1.0.0]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/nrfconnect/sdk-nrf-toolchain:v3.4.0
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch exact published v0.27 source
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          import urllib.request
+          url = 'https://raw.githubusercontent.com/OstrokolovNikita/airwick-nrf52840-public/main/firmware/v0.27/AirWick-nRF52840-v0.27-SOURCE.tar.gz'
+          urllib.request.urlretrieve(url, '/tmp/v027-source.tar.gz')
+          PY
+          python3 firmware/experimental/v1.0.0/prepare.py /tmp/v027-source.tar.gz
+          grep -F 'AERVOLA_nRF52840' aervola-build-v1.0.0/src/main.c
+          grep -F 'v1.0.0' aervola-build-v1.0.0/src/main.c
+        shell: bash
+
+      - name: Initialize nRF Connect SDK workspace
+        run: |
+          set -euxo pipefail
+          west init -l aervola-build-v1.0.0
+          west update -o=--depth=1 -n
+        shell: bash
+
+      - name: Build new UF2 without firmware logic changes
+        run: |
+          set -euxo pipefail
+          west build -b promicro_nrf52840/nrf52840/uf2 aervola-build-v1.0.0 -d build-aervola-v1.0.0 -p always --no-sysbuild
+        shell: bash
+
+      - name: Verify image and package v1.0.0
+        shell: bash
+        run: |
+          set -euxo pipefail
+          CFG=build-aervola-v1.0.0/zephyr/.config
+          grep -q 'CONFIG_ZIGBEE_ROLE_END_DEVICE=y' "$CFG"
+          ! grep -q 'CONFIG_ZIGBEE_ROLE_ROUTER=y' "$CFG"
+          grep -q 'CONFIG_WATCHDOG=y' "$CFG"
+          grep -q 'CONFIG_FLASH_LOAD_OFFSET=0x26000' "$CFG"
+          python3 - <<'PY'
+          import hashlib, json, struct
+          from pathlib import Path
+          p=Path('build-aervola-v1.0.0/zephyr')
+          image=(p/'zephyr.bin').read_bytes()
+          uf2=(p/'zephyr.uf2').read_bytes()
+          assert len(uf2)>0 and len(uf2)%512==0
+          assert b'AERVOLA_nRF52840' in image, 'Missing new model name'
+          assert b'v1.0.0' in image, 'Missing v1.0.0 swBuildId'
+          count=len(uf2)//512
+          payload=bytearray()
+          for i in range(count):
+              block=uf2[i*512:(i+1)*512]
+              m1,m2,flags,addr,size,n,total,family=struct.unpack_from('<8I',block)
+              assert (m1,m2)==(0x0A324655,0x9E5D5157)
+              assert struct.unpack_from('<I',block,508)[0]==0x0AB16F30
+              assert flags==0x2000 and family==0xADA52840
+              assert size==256 and n==i and total==count
+              assert addr==0x26000+i*256 and addr+size<=0xEC000
+              payload.extend(block[32:32+size])
+          assert payload[:len(image)]==image
+          assert len(payload)-len(image)<256 and all(x==0 for x in payload[len(image):])
+          result={
+              'version':'v1.0.0','source':'v0.27-verified','changes':['Basic.model','Basic.swBuildId','Basic.appVersion'],
+              'compile':'PASS','uf2_structural_checks':'PASS','hardware_test':'NOT PERFORMED',
+              'sha256':hashlib.sha256(uf2).hexdigest(),
+              'main_sha256':hashlib.sha256(Path('aervola-build-v1.0.0/src/main.c').read_bytes()).hexdigest(),
+              'bytes':len(uf2),'blocks':count
+          }
+          Path('AERVOLA-v1.0.0-build-verification.json').write_text(json.dumps(result,indent=2)+'\n')
+          print(json.dumps(result,indent=2))
+          PY
+          cp build-aervola-v1.0.0/zephyr/zephyr.uf2 AERVOLA_nRF52840_v1.0.0.uf2
+          sha256sum AERVOLA_nRF52840_v1.0.0.uf2 > AERVOLA_nRF52840_v1.0.0.sha256
+          tar czf AERVOLA-nRF52840-v1.0.0-SOURCE.tar.gz -C aervola-build-v1.0.0 . 
+
+      - name: Save reproducible firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: AERVOLA-nRF52840-v1.0.0
+          path: |
+            AERVOLA_nRF52840_v1.0.0.uf2
+            AERVOLA_nRF52840_v1.0.0.sha256
+            AERVOLA-v1.0.0-build-verification.json
+            AERVOLA-nRF52840-v1.0.0-SOURCE.tar.gz
+          if-no-files-found: error
