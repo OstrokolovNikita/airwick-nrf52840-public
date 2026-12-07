@@ -100,6 +100,8 @@ jobs:
 
       - name: Publish verified files in the release branch
         shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euxo pipefail
           mkdir -p firmware/v1.0.0
@@ -107,8 +109,26 @@ jobs:
           cp AERVOLA_nRF52840_v1.0.0.sha256 firmware/v1.0.0/
           cp AERVOLA-v1.0.0-build-verification.json firmware/v1.0.0/
           cp AERVOLA-nRF52840-v1.0.0-SOURCE.tar.gz firmware/v1.0.0/
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add firmware/v1.0.0
-          git commit -m "release: publish verified AERVOLA v1.0.0 firmware [skip ci]"
-          git push origin HEAD:release/aervola-v1.0.0
+          python3 - <<'PY'
+          import base64, json, os, urllib.request
+          from pathlib import Path
+          token = os.environ["GITHUB_TOKEN"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          for path in sorted(Path("firmware/v1.0.0").iterdir()):
+              url = f"https://api.github.com/repos/{repo}/contents/{path.as_posix()}"
+              payload = {
+                  "message": f"release: publish AERVOLA v1.0.0 {path.name} [skip ci]",
+                  "branch": "release/aervola-v1.0.0",
+                  "content": base64.b64encode(path.read_bytes()).decode("ascii"),
+              }
+              req = urllib.request.Request(
+                  url, data=json.dumps(payload).encode(),
+                  headers={
+                      "Authorization": f"Bearer {token}",
+                      "Accept": "application/vnd.github+json",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                      "Content-Type": "application/json",
+                  }, method="PUT")
+              with urllib.request.urlopen(req, timeout=120) as response:
+                  print(path.name, response.status)
+          PY
