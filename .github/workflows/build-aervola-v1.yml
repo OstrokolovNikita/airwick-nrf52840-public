@@ -5,6 +5,9 @@ on:
     branches: [release/aervola-v1.0.0]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -94,3 +97,18 @@ jobs:
             AERVOLA-v1.0.0-build-verification.json
             AERVOLA-nRF52840-v1.0.0-SOURCE.tar.gz
           if-no-files-found: error
+
+      - name: Publish verified files in the release branch
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p firmware/v1.0.0
+          cp AERVOLA_nRF52840_v1.0.0.uf2 firmware/v1.0.0/
+          cp AERVOLA_nRF52840_v1.0.0.sha256 firmware/v1.0.0/
+          cp AERVOLA-v1.0.0-build-verification.json firmware/v1.0.0/
+          cp AERVOLA-nRF52840-v1.0.0-SOURCE.tar.gz firmware/v1.0.0/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add firmware/v1.0.0
+          git commit -m "release: publish verified AERVOLA v1.0.0 firmware [skip ci]"
+          git push origin HEAD:release/aervola-v1.0.0
