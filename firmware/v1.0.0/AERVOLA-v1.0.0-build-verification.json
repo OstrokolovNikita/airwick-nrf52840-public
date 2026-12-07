@@ -1,0 +1,16 @@
+{
+  "version": "v1.0.0",
+  "source": "v0.27-verified",
+  "changes": [
+    "Basic.model",
+    "Basic.swBuildId",
+    "Basic.appVersion"
+  ],
+  "compile": "PASS",
+  "uf2_structural_checks": "PASS",
+  "hardware_test": "NOT PERFORMED",
+  "sha256": "0c68ad9405bec91629d7a0a832dae4eecf96b559c26c0094a43acd72bbe6835e",
+  "main_sha256": "3967e887bb1e15b83079afda822fb376df89420c15813d1d061952f449a0cb5b",
+  "bytes": 629760,
+  "blocks": 1230
+}
